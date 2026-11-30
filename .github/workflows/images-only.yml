@@ -1,0 +1,37 @@
+name: images-only
+# Runs on GitHub for every push, from any copy of this repo. If a file that is not an image
+# (or one of the two allowed repo files) is present, the check fails and opens an issue,
+# which emails the repo owner. GitHub cannot block a push to a personal public repo, so this
+# is detection; prevention is the publish script in the private amplify-autopost repo.
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find files that are not images
+        id: scan
+        run: |
+          bad=$(git ls-files | grep -v -E '\.(png|jpe?g)$' | grep -v -x -E 'README\.md|\.github/workflows/images-only\.yml' || true)
+          if [ -n "$bad" ]; then
+            echo "Not allowed in this public repo:"
+            echo "$bad"
+            { echo 'bad<<EOF'; echo "$bad"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "OK: images only"
+      - name: Open an issue (emails the owner)
+        if: failure() && steps.scan.outputs.bad != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BAD: ${{ steps.scan.outputs.bad }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Non-image file pushed to the public cards repo" \
+            --body "Commit ${GITHUB_SHA} added files that are not images. Remove them AND rewrite history (they are public):
+          ${BAD}"
